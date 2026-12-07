@@ -154,7 +154,8 @@ server <- function(input, output, session) {
       data <- data |> filter(map_label %in% input$location_filter_g)
     }
 
-    if (input$data_plot_g == "Run Type") {
+    # NEW: "LAD vs. Genetic Run" also drops greb1l heterozygote so its bars match Run Type
+    if (input$data_plot_g %in% c("Run Type", "LAD vs. Genetic Run")) {
       data <- data |> filter(run_name != "greb1l heterozygote")
     }
 
@@ -166,6 +167,48 @@ server <- function(input, output, session) {
   # Month: summarizes by year + month + location -> proportions or counts
   #        uses fake_date (1991/1992) to align Nov-May monitoring year on x-axis
   data_for_plot_g <- reactive({
+
+    ###### "LAD vs. Genetic Run" aggregation ##############
+    # Bars = genetic run (run_name); stacks = LAD call (lad_call).
+    # Percent is computed WITHIN each run_name, so every bar sums to 100%.
+    # This branch returns early; the original Run Type / Genotype code below
+    # is untouched.
+    if (input$data_plot_g == "LAD vs. Genetic Run") {
+      run_levels <- c("spring", "winter", "fall or late fall")
+
+      df <- filtered_g_data() |>
+        mutate(run_name = factor(run_name, levels = run_levels))
+
+      if (input$plot_type_g == "Water Year") {
+        # Pooled: all selected years combined -> one panel per site
+        df <- df |>
+          count(map_label, run_name, lad_call, name = "count") |>
+          # complete() adds zero rows so every run has every LAD stack
+          complete(nesting(map_label), run_name, lad_call,
+                   fill = list(count = 0)) |>
+          group_by(map_label, run_name) |>
+          mutate(total_sample = sum(count),
+                 run_percent  = ifelse(total_sample == 0, 0, count / total_sample * 100)) |>
+          ungroup()
+      } else {
+        # Month: one panel per site x year x month
+        df <- df |>
+          filter(!is.na(month)) |>
+          count(location_name, year, month, run_name, lad_call, name = "count") |>
+          complete(nesting(location_name, year, month), run_name, lad_call,
+                   fill = list(count = 0)) |>
+          group_by(location_name, year, month, run_name) |>
+          mutate(total_sample = sum(count),
+                 run_percent  = ifelse(total_sample == 0, 0, count / total_sample * 100)) |>
+          ungroup() |>
+          # Order months by monitoring year (Oct-Dec first, then Jan onward)
+          mutate(month = factor(month, levels = c(10:12, 1:9),
+                                labels = month.abb[c(10:12, 1:9)]))
+      }
+      return(df)
+    }
+    ##### end LAD vs. Genetic Run #############
+
     grouping_variable <- if (input$data_plot_g == "Greb 1L RoSA Genotype") {
       "genotype"
     } else {
@@ -247,6 +290,56 @@ server <- function(input, output, session) {
           layout(title = "No data available for current selection.")
       )
     }
+
+    ##### "LAD vs. Genetic Run" plot ###############
+    # x = genetic run (bars), fill = LAD call (stacks). Returns early so the
+    # original plots below are unchanged. Time (Water Year / Month) is handled
+    # by faceting instead of the x-axis.
+    if (input$data_plot_g == "LAD vs. Genetic Run") {
+      show_counts <- input$count_type_g == "TRUE"
+      y_var   <- if (show_counts) "count" else "run_percent"
+      y_label <- if (show_counts) "Sample Count (n)" else "LAD Assignment Proportions"
+      hover_label <- if (show_counts) "Count: " else "LAD Assignment Proportion: "
+      hover_val   <- if (show_counts) df$count else signif(df$run_percent, 2)
+
+      # Shared hover text pieces; "Sample Size" = total samples in that genetic run bar
+      p <- ggplot(df, aes(
+        x = run_name,
+        y = .data[[y_var]],
+        fill = lad_call,
+        text = paste0(
+          "Genetic Run: ", run_name, "<br>",
+          hover_label, hover_val, "<br>",
+          "LAD Call: ", lad_call, "<br>",
+          "Sample Size: ", total_sample
+        )
+      )) +
+        geom_bar(stat = "identity", position = "stack") +
+        scale_fill_manual(name = "LAD call", values = lad_col, drop = FALSE) +
+        theme_minimal() +
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+        labs(x = "", y = y_label)
+
+      if (input$plot_type_g == "Water Year") {
+        # Pooled across selected years: one panel per site
+        p <- p + facet_wrap(~map_label, ncol = 1)
+      } else {
+        # Month view: same 3-year cap as the other Month plots
+        if (length(input$year_range_g) > 3) {
+          showNotification("Please select 3 years or fewer for Month view.",
+                           type = "error")
+          return(
+            plotly_empty(type = "scatter", mode = "lines") |>
+              layout(title = "Too many years selected. Please select 3 years or fewer.")
+          )
+        }
+        # Rows = site + year, columns = month
+        p <- p + facet_grid(location_name + year ~ month)
+      }
+
+      return(ggplotly(p, tooltip = "text"))
+    }
+    ########### end of LAD vs. Genetic Run #################
 
     # Set plot text and axis labels based on data type selection
     if (input$data_plot_g == "Greb 1L RoSA Genotype") {

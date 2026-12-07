@@ -337,7 +337,8 @@ ui <- fluidPage(
               div(style = "min-width: 200px;", selectInput(
                 "data_plot_g",
                 tags$strong("Data Type"),
-                choices = c("Run Type", "Greb 1L RoSA Genotype")
+                # LAD vs. Genetic Run (bars = genetic run, stacks = LAD call)
+                choices = c("Run Type", "Greb 1L RoSA Genotype", "LAD vs. Genetic Run")
               )),
               actionButton("clear_all_g", "Clear All Sites", icon = icon("eraser")),
               ),

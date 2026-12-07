@@ -25,6 +25,15 @@ run_col <- c("spring" = "#337538",
              "late" =  "#DCCD7D",
              "heterozygote" = "gray")
 
+# fill colors for the LAD (field run type) stacks in the "LAD vs. Genetic Run" plot.
+# spring/winter/fall reuse the run colors above so they read the same across plots;
+# latefall and unknown get their own distinct colors.
+lad_col <- c("spring"   = "#337538",
+             "winter"   = "#94CBEC",
+             "fall"     = "#DCCD7D",
+             "latefall" = "#C26A77",
+             "unknown"  = "gray")
+
 # ------------------ GENETICS DATA ------------------------------------------------------
 
 ## ================== rst sites data  ============
@@ -108,7 +117,13 @@ run_designation <- genetics_data_raw |>
          sample_event = as.numeric(sample_event),
          gtseq_chr28_geno = tolower(gtseq_chr28_geno),
          shlk_chr28_genotype = tolower(shlk_chr28_genotype),
-         genotype = ifelse(is.na(gtseq_chr28_geno), shlk_chr28_genotype, gtseq_chr28_geno)) |>
+         genotype = ifelse(is.na(gtseq_chr28_geno), shlk_chr28_genotype, gtseq_chr28_geno),
+         # LAD (field-assigned run type) call, cleaned for the "LAD vs. Genetic Run" plot.
+         # Lower-cased to match the other categories; missing values become "unknown"
+         # so they get their own stack
+         lad_call = tolower(field_run_type_id),
+         lad_call = ifelse(is.na(lad_call), "unknown", lad_call),
+         lad_call = factor(lad_call, levels = c("spring", "winter", "fall", "latefall", "unknown"))) |>
   left_join(select(sample_location, code, location_name)) |>
   mutate(map_label = case_when(location_name %in% c("Battle", "Clear", "Mill", "Deer", "Butte") ~ paste0(location_name, " Creek"),
                                location_name == "Sac-KNL" ~ "Sacramento River - Knights Landing",
